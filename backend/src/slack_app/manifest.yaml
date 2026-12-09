@@ -1,0 +1,25 @@
+# Paste into api.slack.com/apps > Create New App > From an app manifest.
+# The only scope is `commands`: answers go back through the command's response
+# URL, which needs no posting permission. Socket Mode means Slack never
+# connects inbound, so the host needs no public address.
+display_information:
+  name: The Vault
+  description: Ask the company knowledge base, with citations.
+  background_color: "#6E56CF"
+features:
+  bot_user:
+    display_name: The Vault
+    always_online: true
+  slash_commands:
+    - command: /vault
+      description: Ask The Vault a question
+      usage_hint: how do I set up a workflow?
+      should_escape: false
+oauth_config:
+  scopes:
+    bot:
+      - commands
+settings:
+  socket_mode_enabled: true
+  org_deploy_enabled: false
+  token_rotation_enabled: false

@@ -1,0 +1,109 @@
+# The Vault API. Install with:
+#   sudo install -m 0644 /srv/vault/current/ops/vault-api.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now vault-api
+#
+# Replace "vault" below if the deploy user has another name. The unit runs as
+# a normal user so that the Claude Code login in that user's home directory is
+# the same one an interactive SSH session uses.
+#
+# Every path goes through /srv/vault/current, a symlink to the live release.
+# A deploy renames that symlink, installs this release's unit and restarts.
+
+[Unit]
+Description=The Vault API (FastAPI, LangGraph, Claude Code)
+Documentation=file:///srv/vault/current/docs/vm-mvp-deployment-plan.md
+# docker.service is a soft dependency: Postgres and Ollama run as containers,
+# but schema readiness is required by ExecStartPre before the API can start.
+After=network-online.target docker.service
+Wants=network-online.target docker.service
+AssertPathExists=/srv/vault/current
+# After a reboot the schema step fails until the Postgres container accepts
+# connections, which can take a minute. Restart= retries every 5 s; this
+# keeps systemd's start-rate limit from giving up on the unit meanwhile.
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=vault
+Group=vault
+WorkingDirectory=/srv/vault/current/backend
+
+# Secrets and configuration. systemd does not expand ${VARIABLES} here, so
+# DATABASE_URL is written out in full in that file.
+EnvironmentFile=/srv/vault/.env.server
+
+# A systemd unit does not inherit a login shell's PATH. This one deliberately
+# does NOT include /home/vault/.local/bin: the service must run the pinned
+# CLI that .env.server names in CLAUDE_COMMAND as an absolute path, never
+# whatever an interactive session has auto-updated in the home directory.
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=HOME=/home/vault
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONPATH=/srv/vault/current/backend/src
+
+# The virtualenv binary is called directly rather than through `uv run`, so
+# nothing tries to write to the release while the filesystem is read-only.
+# Apply main's idempotent application schemas on every start, including reboots
+# and existing volumes. Numbered release migrations run in deploy.sh first.
+ExecStartPre=/srv/vault/current/backend/.venv/bin/python -m src.db.migrate
+ExecStartPre=/srv/vault/current/backend/.venv/bin/python -m deployment.sanitizer
+
+ExecStart=/srv/vault/current/backend/.venv/bin/uvicorn api:app \
+    --host 127.0.0.1 \
+    --port 8000 \
+    --app-dir /srv/vault/current/backend/src \
+    --workers 1 \
+    --timeout-graceful-shutdown 30
+
+# Bound to 127.0.0.1: Tailscale Serve proxies from loopback, and nothing
+# should reach the API without passing through it.
+
+Restart=always
+RestartSec=5
+# Claude Code subprocesses are children of this unit and must die with it,
+# rather than surviving a restart as orphans still holding memory.
+KillMode=control-group
+TimeoutStartSec=300
+TimeoutStopSec=45
+
+# Replaces the container's mem_limit. The cgroup is killed and restarted
+# rather than dragging Postgres into swap.
+MemoryMax=2500M
+MemoryHigh=2200M
+CPUQuota=350%
+
+# --- Sandboxing -------------------------------------------------------------
+# The whole filesystem is read-only except the paths named below. This is what
+# replaces the container's /app-only view. The release directory itself is
+# read-only, which is the point of building it fresh per deploy.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+
+# ProtectHome is deliberately OFF. Claude Code keeps its OAuth session and
+# project state under the home directory and refreshes tokens in place, and
+# sharing that login with the interactive shell is the reason the API runs on
+# the host at all. This is the one place this deployment is weaker than the
+# containerised alternative, and it is a deliberate trade rather than an
+# oversight. See "Residual exposure" in the deployment plan for the hardening
+# step and for why restricting Claude's tools matters more than this setting.
+ProtectHome=false
+
+# Everything the process legitimately writes. The five ingestion directories
+# and the log directory are symlinked from the release into /srv/vault/shared,
+# so this one entry covers them all.
+ReadWritePaths=/srv/vault/shared
+ReadWritePaths=/home/vault/.claude
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=vault-api
+
+[Install]
+WantedBy=multi-user.target

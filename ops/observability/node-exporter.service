@@ -1,0 +1,30 @@
+[Unit]
+Description=Vault CPU, memory and disk metrics (Node Exporter 1.12.1)
+After=network.target
+
+[Service]
+Type=simple
+User=node-exporter
+Group=node-exporter
+ExecStart=/usr/local/lib/node_exporter-1.12.1/node_exporter \
+    --web.listen-address=127.0.0.1:9100 \
+    --collector.disable-defaults \
+    --collector.cpu --collector.meminfo --collector.filesystem
+Restart=on-failure
+RestartSec=5
+MemoryMax=128M
+CPUQuota=10%
+TasksMax=64
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+# Avoid DynamicUser, ProtectSystem, ProtectHome and private mount namespaces:
+# they can change the filesystem read-only/space values the collector sees.
+# This dedicated unprivileged account has no writable application directories.
+
+[Install]
+WantedBy=multi-user.target

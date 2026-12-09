@@ -1,0 +1,16 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+.env
+
+# Coverage output. `backend/.coverage` was committed once by a coverage run.
+.coverage
+.coverage.*
+htmlcov/

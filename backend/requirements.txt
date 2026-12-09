@@ -1,0 +1,37 @@
+# Complete host-backend runtime dependencies. Install into backend/.venv with:
+# python -m pip install -r requirements.txt
+#
+# This file MIRRORS [project].dependencies in pyproject.toml, which is what the
+# container and CI install through uv. The two are checked against each other
+# by tests/test_dependency_manifests.py, because four packages had already gone
+# missing here: without argon2-cffi a host backend cannot start at all
+# (auth/passwords.py), and without beautifulsoup4, markdownify and tenacity the
+# weekend refresh cannot read a knowledge-base article. Add to both, or to
+# neither.
+prometheus-client==0.24.1
+aiohttp==3.14.3
+fastapi>=0.141.1
+httpx>=0.28.1
+uvicorn>=0.52.1
+psycopg[binary]>=3.2
+python-multipart>=0.0.18
+langgraph>=1.2.10
+python-dotenv>=1.1.1
+tavily-python>=0.7.12
+requests>=2.32
+slack-bolt==1.30.0
+pypdf>=6.16.1
+python-docx>=1.2.0
+trafilatura>=2.2.0
+openpyxl>=3.1.5
+# Argon2id for password hashing (CLAUDE.md constraint 13).
+argon2-cffi>=23.1.0
+# The knowledge-base extraction the corpus was built with, reached from
+# refresh/sweep.py through hubspot_scraper.
+beautifulsoup4>=4.13
+markdownify>=1.2
+# Named as the parser at both BeautifulSoup call sites; bs4 raises
+# FeatureNotFound without it, and it arrives today only through trafilatura.
+lxml>=5.0
+# hubspot_scraper/fetching.py imports it directly.
+tenacity>=8.0

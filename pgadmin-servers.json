@@ -1,0 +1,14 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "The Vault (local)",
+      "Group": "Servers",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "vault_db",
+      "Username": "vault",
+      "SSLMode": "prefer",
+      "PassFile": "/pgpass"
+    }
+  }
+}

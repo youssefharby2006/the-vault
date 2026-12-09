@@ -1,0 +1,23 @@
+# The client-name list for the sanitization gate (sanitize/client_names.py).
+#
+# Copy this file to client_names.txt beside it and put the real names there.
+# client_names.txt is gitignored: it holds real client names and never goes
+# into version control. The backend reads the file SANITIZER_CLIENT_NAMES_FILE
+# names, /app/src/client_names.txt in the container, and re-reads it when it
+# changes, so no restart is needed.
+#
+# One name per line. Blank lines and lines starting with # are ignored.
+# List every spelling a client goes by: the full name, the short name and any
+# acronym. A name made only of ordinary or tool words is found only exactly as
+# written here, so write it with the capitals the client uses. Once found, that
+# word is hidden everywhere in the same prompt ("Pipeline" also hides "deal
+# pipeline" there).
+#
+# Made-up examples:
+Gong
+Breeze
+Pipeline
+Pipeline Holdings FZ-LLC
+Capital Ventures
+Northwind Traders
+NWT

@@ -1,0 +1,76 @@
+[project]
+name = "be-orches"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Yara Osama", email = "yara80814@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "prometheus-client==0.24.1",
+    "aiohttp==3.14.3",
+    "fastapi>=0.141.1",
+    "httpx>=0.28.1",
+    "uvicorn>=0.52.1",
+    "psycopg[binary]>=3.2",
+    "python-multipart>=0.0.18",
+    "langgraph>=1.2.10",
+    "python-dotenv>=1.1.1",
+    "tavily-python>=0.7.12",
+    "requests>=2.32",
+    "slack-bolt==1.30.0",
+    "pypdf>=6.16.1",
+    "python-docx>=1.2.0",
+    "trafilatura>=2.2.0",
+    "openpyxl>=3.1.5",
+    # Argon2id for password hashing (CLAUDE.md constraint 13). Pure binding over
+    # the reference implementation, no service, no network.
+    "argon2-cffi>=23.1.0",
+    # The knowledge-base extraction the corpus was built with. BeautifulSoup
+    # selects HubSpot's own #post-body and markdownify converts it, which is
+    # what reproduces the indexed text; trafilatura's generic extraction gets
+    # 83% of the same page and a different document.
+    "beautifulsoup4>=4.13",
+    "markdownify>=1.2",
+    # Named as the parser at both BeautifulSoup call sites
+    # (hubspot_scraper/discovery.py, extraction.py), so bs4 raises
+    # FeatureNotFound without it. It arrives today only because trafilatura
+    # depends on it, which is luck rather than a contract, exactly as with
+    # tenacity below.
+    "lxml>=5.0",
+    # The scraper's retry policy. Imported directly by
+    # hubspot_scraper/fetching.py, and reaching it through tavily-python
+    # today is luck rather than a contract.
+    "tenacity>=8.0",
+]
+
+[project.optional-dependencies]
+# The GLiNER encoder for the sanitization gate in front of Claude (ADR-004).
+# Optional, as on main: it pulls torch, which CI never loads. The backend image
+# installs it (`uv sync --extra sanitizer`). torch is named so the CPU-only
+# build below applies on Linux; the CUDA default is several GB of GPU
+# libraries a Mac mini container cannot use.
+sanitizer = [
+    "gliner==0.2.29",
+    "torch",
+]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+]
+
+[tool.pytest.ini_options]
+# The package layout is flat under src/, which is how every module already
+# imports its siblings (`from ingestion_pipeline...`, `from documents...`).
+pythonpath = ["src", "tests"]
+testpaths = ["tests"]

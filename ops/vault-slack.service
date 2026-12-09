@@ -1,0 +1,64 @@
+# The Vault Slack app. Install with:
+#   sudo install -m 0644 /srv/vault/current/ops/vault-slack.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now vault-slack
+#
+# Socket Mode: the app opens an outbound WebSocket to Slack and keeps it open.
+# Slack never connects inbound, so this needs no port, no Tailscale Serve
+# mapping, no public DNS and no request-signature verification.
+#
+# It shares the release directory and the virtualenv with vault-api, because
+# slack-bolt is a dependency in backend/pyproject.toml. ops/deploy.sh restarts
+# both units from the same release.
+
+[Unit]
+Description=The Vault Slack app (Socket Mode)
+Documentation=file:///srv/vault/current/docs/slack-vm-deployment.md
+# The API is a soft dependency. If it is down, the Slack app answers "not
+# reachable right now" instead of refusing to start.
+After=network-online.target vault-api.service
+Wants=network-online.target vault-api.service
+AssertPathExists=/srv/vault/current
+
+[Service]
+Type=exec
+User=vault
+Group=vault
+WorkingDirectory=/srv/vault/current/backend/src
+
+EnvironmentFile=/srv/vault/.env.server
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=HOME=/home/vault
+Environment=PYTHONUNBUFFERED=1
+
+ExecStart=/srv/vault/current/backend/.venv/bin/python -m slack_app.main
+
+Restart=always
+# Slack drops idle Socket Mode connections routinely and Bolt reconnects on
+# its own. This backoff is for a genuine crash, not for the normal churn.
+RestartSec=10
+
+# It holds no model and no database connection: it forwards questions to the
+# API over loopback and renders the reply.
+MemoryMax=400M
+TimeoutStopSec=20
+
+# Stricter than the API's unit: this process never runs Claude Code and never
+# writes a file, so it needs neither the home directory nor a writable path.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=vault-slack
+
+[Install]
+WantedBy=multi-user.target

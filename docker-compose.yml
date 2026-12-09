@@ -1,0 +1,323 @@
+services:
+
+  # ---------------------------------------------------------------------------
+  # PostgreSQL – structured logging and future data store
+  # ---------------------------------------------------------------------------
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: vault-postgres
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-vault}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vault_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-vault_db}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/src/db/chunks.sql:/docker-entrypoint-initdb.d/01-chunks.sql:ro
+      # Runs only when the volume is created. An existing database needs it
+      # applied by hand; see DOCKER.md. Idempotent either way.
+      - ./backend/src/db/inventory.sql:/docker-entrypoint-initdb.d/02-inventory.sql:ro
+      # Same story: only on a fresh volume. An existing database needs it applied
+      # by hand before anyone can sign in. See README, "Authentication".
+      - ./backend/src/db/auth.sql:/docker-entrypoint-initdb.d/03-auth.sql:ro
+      # After auth.sql, not before: conversations reference users(id), and the
+      # foreign key cannot be declared against a table that does not exist yet.
+      - ./backend/src/db/conversations.sql:/docker-entrypoint-initdb.d/04-conversations.sql:ro
+      # Corpus schema, so it sits with chunks.sql rather than in migrate.py:
+      # halfvec means it needs pgvector, and migrate runs on every boot.
+      - ./backend/src/db/comments.sql:/docker-entrypoint-initdb.d/05-comments.sql:ro
+      # The reference table behind /attachment. Also in migrate.py, so an
+      # existing volume gains it on the next boot.
+      - ./backend/src/db/attachments.sql:/docker-entrypoint-initdb.d/06-attachments.sql:ro
+      # ClickUp task documents, apart from the corpus. Also in migrate.py.
+      - ./backend/src/db/internal_document_chunks.sql:/docker-entrypoint-initdb.d/07-internal-document-chunks.sql:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vault} -d ${POSTGRES_DB:-vault_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ---------------------------------------------------------------------------
+  # pgAdmin – browser GUI for PostgreSQL
+  # ---------------------------------------------------------------------------
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: vault-pgadmin
+    ports:
+      - "${PGADMIN_PORT:-5050}:80"
+    environment:
+      # pgAdmin rejects reserved TLDs such as .local and crash-loops on them.
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-admin@vault.example.com}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:-admin}
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+      - ./pgadmin-servers.json:/pgadmin4/servers.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Backend – FastAPI (Python 3.13)
+  # Ollama runs on the HOST machine, reached via host.docker.internal
+  # ---------------------------------------------------------------------------
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: vault-backend
+    env_file:
+      - path: ./.env
+        required: false
+      # Optional. A backend-only overrides file is a reasonable thing to want,
+      # but compose refuses to start at all when an env_file is missing, and
+      # this one is gitignored and absent in a fresh clone.
+      - path: ./backend/.env
+        required: false
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+      # Docker does not use the host's Tailscale MagicDNS configuration.
+      - "forge.taile6b72a.ts.net:100.127.209.119"
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - ./backend/src:/app/src
+      - ./data:/app/data
+      - ./backend/json_embeddings:/app/json_embeddings:ro
+      # Log files stay readable from the host without docker exec.
+      - ./backend/logs:/app/logs
+      # The Claude CLI's login, kept across rebuilds. On Linux the CLI writes
+      # ~/.claude/.credentials.json, so signing in once inside the container
+      # (`docker compose exec backend claude auth login`) is enough, and this
+      # volume is what stops `up --build` throwing that login away. The
+      # macOS host login cannot be mounted: it lives in the Keychain.
+      - claude-auth:/root/.claude
+    environment:
+      - OLLAMA_HOST=http://host.docker.internal:${OLLAMA_PORT:-11434}
+      - RETRIEVAL_MIN_SEMANTIC_SCORE=${RETRIEVAL_MIN_SEMANTIC_SCORE:-0.52}
+      - OLLAMA_REQUEST_TIMEOUT_SECONDS=${OLLAMA_REQUEST_TIMEOUT_SECONDS:-86400}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - LOG_DIR=/app/logs
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-vault}:${POSTGRES_PASSWORD:-vault_secret}@postgres:5432/${POSTGRES_DB:-vault_db}
+      # Without these the container silently falls back to the defaults in
+      # config.py, which are not the models DOCKER.md tells you to pull.
+      - GENERATION_MODEL=${GENERATION_MODEL:-qwen3:8b}
+      # Claude writes every answer, the corpus path and the ClickUp path alike.
+      # Decided 2026-09-11 by the team: Ollama is leaving the stack. ClickUp
+      # material reaches Claude only through the GLiNER sanitization gate
+      # (LLM/sanitizing_server.py), which replaces names with placeholders and
+      # restores them in the answer. LOCAL_GENERATION_BACKEND=ollama keeps
+      # ClickUp text on this machine instead.
+      - GENERATION_BACKEND=${GENERATION_BACKEND:-claude}
+      - LOCAL_GENERATION_BACKEND=${LOCAL_GENERATION_BACKEND:-claude}
+      # The client-name list the gate reads beside GLiNER, for clients named
+      # like a tool or in ordinary words. Gitignored: it holds real names. See
+      # backend/src/client_names.example.txt for the format.
+      - SANITIZER_CLIENT_NAMES_FILE=${SANITIZER_CLIENT_NAMES_FILE:-/app/src/client_names.txt}
+      # How many requests may run the GLiNER encoder at once (memory bound).
+      - SANITIZER_MAX_CONCURRENT=${SANITIZER_MAX_CONCURRENT:-2}
+      - GENERATION_MAX_TOKENS=${GENERATION_MAX_TOKENS:-4096}
+      - SANITIZER_MODEL=${SANITIZER_MODEL:-qwen3:8b}
+      - CLAUDE_MAX_CONCURRENCY=${CLAUDE_MAX_CONCURRENCY:-1}
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-qwen3-embedding:4b}
+      - TAVILY_API_KEY=${TAVILY_API_KEY:-}
+      # The orchestration graph spawns `claude -p` for planning, evaluation and
+      # external review. The CLI is in the image; without the key it fails to
+      # authenticate and /api/ask dies at the plan node.
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      # ---- Authentication ----------------------------------------------------
+      # An empty domain list refuses every signup, which is what an
+      # unconfigured deployment should do.
+      #- AUTH_ALLOWED_EMAIL_DOMAINS=${AUTH_ALLOWED_EMAIL_DOMAINS:-}
+      - AUTH_ENFORCE=${AUTH_ENFORCE:-1}
+      - AUTH_BOOTSTRAP_ADMIN=${AUTH_BOOTSTRAP_ADMIN:-1}
+      # Defaults to 0 here, unlike the application's own default of 1, because
+      # compose brings the stack up on plain HTTP. A real deployment sets this
+      # to 1 in its .env and terminates TLS in front.
+      - AUTH_COOKIE_SECURE=${AUTH_COOKIE_SECURE:-0}
+      - AUTH_COOKIE_SAMESITE=${AUTH_COOKIE_SAMESITE:-lax}
+      - AUTH_SESSION_IDLE_MINUTES=${AUTH_SESSION_IDLE_MINUTES:-720}
+      - AUTH_SESSION_PURGE_GRACE_DAYS=${AUTH_SESSION_PURGE_GRACE_DAYS:-0}
+      - AUTH_RATE_LIMIT_PURGE_GRACE_HOURS=${AUTH_RATE_LIMIT_PURGE_GRACE_HOURS:-24}
+      - AUTH_SESSION_ABSOLUTE_HOURS=${AUTH_SESSION_ABSOLUTE_HOURS:-168}
+      # The address a person types, not the container's. Emailed links use it.
+      - AUTH_APP_BASE_URL=${AUTH_APP_BASE_URL:-http://localhost:5173}
+      - AUTH_CORS_ORIGINS=${AUTH_CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      # Where the key lands inside the container. The host path it comes from is
+      - AUTH_LOGIN_MAX_PER_EMAIL=${AUTH_LOGIN_MAX_PER_EMAIL:-8}
+      - AUTH_LOGIN_MAX_PER_IP=${AUTH_LOGIN_MAX_PER_IP:-30}
+      - AUTH_LOGIN_WINDOW_MINUTES=${AUTH_LOGIN_WINDOW_MINUTES:-15}
+      - AUTH_LOCKOUT_THRESHOLD=${AUTH_LOCKOUT_THRESHOLD:-10}
+      - AUTH_LOCKOUT_MINUTES=${AUTH_LOCKOUT_MINUTES:-15}
+      - AUTH_SIGNUP_MAX_PER_IP=${AUTH_SIGNUP_MAX_PER_IP:-5}
+      - AUTH_SIGNUP_WINDOW_MINUTES=${AUTH_SIGNUP_WINDOW_MINUTES:-60}
+      # Both forwarded headers are attacker-controlled without a proxy in front.
+      - AUTH_TRUST_FORWARDED_FOR=${AUTH_TRUST_FORWARDED_FOR:-0}
+      - AUTH_ARGON2_TIME_COST=${AUTH_ARGON2_TIME_COST:-2}
+      - AUTH_ARGON2_MEMORY_KIB=${AUTH_ARGON2_MEMORY_KIB:-19456}
+      - AUTH_ARGON2_PARALLELISM=${AUTH_ARGON2_PARALLELISM:-1}
+      - AUTH_REQUIRE_HTTPS=${AUTH_REQUIRE_HTTPS:-0}
+      - AUTH_HSTS_MAX_AGE=${AUTH_HSTS_MAX_AGE:-63072000}
+      # ---- Weekend corpus refresh --------------------------------------------
+      # Off unless switched on: it fetches the public web and rewrites the index.
+      - REFRESH_ENABLED=${REFRESH_ENABLED:-}
+      - REFRESH_COLLECTIONS=${REFRESH_COLLECTIONS:-hubspot_docs,external_evidence}
+      # The weekend window, Friday and Saturday, in the container's local
+      # time. TZ sets that clock, Cairo time by the team's choice: the image
+      # runs on UTC otherwise, which would shift the window by hours.
+      - TZ=${TZ:-Africa/Cairo}
+      - REFRESH_DAYS=${REFRESH_DAYS:-4,5}
+      # 00:00 Friday to 23:59 Saturday: [start, end) hours, 24 is end of day.
+      - REFRESH_START_HOUR=${REFRESH_START_HOUR:-0}
+      - REFRESH_END_HOUR=${REFRESH_END_HOUR:-24}
+      - REFRESH_TICK_SECONDS=${REFRESH_TICK_SECONDS:-300}
+      - REFRESH_CURSOR_NAME=${REFRESH_CURSOR_NAME:-corpus_refresh}
+      # Both empty by default, meaning no ceiling: a pass re-indexes everything
+      # that changed. What bounds it is the window closing, which is the reason
+      # the sweep waits for the weekend in the first place. Set a positive
+      # integer to impose a count ceiling anyway.
+      - REFRESH_MAX_CHECKS_PER_RUN=${REFRESH_MAX_CHECKS_PER_RUN:-}
+      - REFRESH_MAX_REINDEX_PER_RUN=${REFRESH_MAX_REINDEX_PER_RUN:-}
+      - REFRESH_DELAY_SECONDS=${REFRESH_DELAY_SECONDS:-0.5}
+      - REFRESH_REQUEST_TIMEOUT_SECONDS=${REFRESH_REQUEST_TIMEOUT_SECONDS:-30}
+      - REFRESH_MARKDOWN_HOSTS=${REFRESH_MARKDOWN_HOSTS:-developers.hubspot.com}
+      - REFRESH_USE_SITEMAP=${REFRESH_USE_SITEMAP:-1}
+      - REFRESH_SELF_MAINTAINED_ORIGINS=${REFRESH_SELF_MAINTAINED_ORIGINS:-clickup,notion}
+      - REFRESH_MISSING_RUNS_BEFORE_DELETE=${REFRESH_MISSING_RUNS_BEFORE_DELETE:-3}
+      - REFRESH_MISSING_HOURS_BEFORE_DELETE=${REFRESH_MISSING_HOURS_BEFORE_DELETE:-72}
+      - REFRESH_MAX_DELETE_FRACTION=${REFRESH_MAX_DELETE_FRACTION:-0.05}
+      - REFRESH_REINDEX_UNPRIMED=${REFRESH_REINDEX_UNPRIMED:-}
+      # ---- ClickUp ingestion -------------------------------------------------
+      # Off unless CLICKUP_SYNC_ENABLED is set, so a container that inherits a
+      # stray token still does not start reaching out to a SaaS.
+      - CLICKUP_SYNC_ENABLED=${CLICKUP_SYNC_ENABLED:-}
+      - CLICKUP_TOKEN=${CLICKUP_TOKEN:-}
+      - CLICKUP_TEAM_ID=${CLICKUP_TEAM_ID:-}
+      # Read through the gateway, not api.clickup.com. The only credential this
+      # deployment has is a gateway key, which ClickUp's own API answers with a
+      # 401 on every single poll. `clickup` is still the value for a deployment
+      # that genuinely holds a ClickUp token.
+      - CLICKUP_SOURCE=${CLICKUP_SOURCE:-gateway}
+      - CLICKUP_ALLOWED_LIST_IDS=${CLICKUP_ALLOWED_LIST_IDS:-}
+      - CLICKUP_BLOCKED_LIST_IDS=${CLICKUP_BLOCKED_LIST_IDS:-}
+      # Every client's Admin list and the spreadsheet import, by name. The
+      # code carries the same default; `none` switches it off.
+      - CLICKUP_BLOCKED_LIST_NAMES=${CLICKUP_BLOCKED_LIST_NAMES:-}
+      # Operations by default: HR, time off and billing. The code carries the
+      # same default, so an empty value here cannot switch the block off.
+      - CLICKUP_BLOCKED_SPACE_IDS=${CLICKUP_BLOCKED_SPACE_IDS:-54026097}
+      # Templates: indexed whatever their status, labelled boilerplate.
+      - CLICKUP_REFERENCE_SPACE_IDS=${CLICKUP_REFERENCE_SPACE_IDS:-}
+      # Scitecs Operations, the private space: labelled restricted.
+      - CLICKUP_RESTRICTED_SPACE_IDS=${CLICKUP_RESTRICTED_SPACE_IDS:-}
+      - CLICKUP_FINISHED_STATUS_TYPES=${CLICKUP_FINISHED_STATUS_TYPES:-closed}
+      # `done` is the terminal state in Development and Scitecs Operations.
+      - CLICKUP_FINISHED_STATUSES=${CLICKUP_FINISHED_STATUSES:-done}
+      # The lowest evidence tier a comment thread may have and still be indexed.
+      - CLICKUP_MIN_EVIDENCE_TIER=${CLICKUP_MIN_EVIDENCE_TIER:-low}
+      # The gateway is a nightly snapshot: skip a poll on one already read,
+      # and re-list a day behind the cursor. See docs/clickup-gateway-polling.md.
+      - CLICKUP_GATEWAY_SKIP_UNCHANGED=${CLICKUP_GATEWAY_SKIP_UNCHANGED:-1}
+      - CLICKUP_GATEWAY_OVERLAP_HOURS=${CLICKUP_GATEWAY_OVERLAP_HOURS:-24}
+      - CLICKUP_CHECKPOINT_FILE=${CLICKUP_CHECKPOINT_FILE:-}
+      - CLICKUP_MAX_REMOVALS_PER_POLL=${CLICKUP_MAX_REMOVALS_PER_POLL:-0}
+      - CLICKUP_COMMENTS_ENABLED=${CLICKUP_COMMENTS_ENABLED:-1}
+      - CLICKUP_COMMENT_COLLECTION=${CLICKUP_COMMENT_COLLECTION:-clickup_comments}
+      - CLICKUP_MIN_COMMENT_CHARS=${CLICKUP_MIN_COMMENT_CHARS:-0}
+      - CLICKUP_IGNORED_COMMENT_AUTHORS=${CLICKUP_IGNORED_COMMENT_AUTHORS:-ClickBot}
+      - CLICKUP_COMMENT_RECHECK_PER_POLL=${CLICKUP_COMMENT_RECHECK_PER_POLL:-0}
+      - CLICKUP_COMMENT_RECHECK_ENABLED=${CLICKUP_COMMENT_RECHECK_ENABLED:-1}
+      - CLICKUP_MIN_PARSED_CHARS=${CLICKUP_MIN_PARSED_CHARS:-0}
+      - CLICKUP_MIN_DESCRIPTION_CHARS=${CLICKUP_MIN_DESCRIPTION_CHARS:-0}
+      - CLICKUP_SUPPORTED_EXTENSIONS=${CLICKUP_SUPPORTED_EXTENSIONS:-pdf,docx,docm,dotx,dotm,txt,md}
+      - CLICKUP_CLEANUP_ENABLED=${CLICKUP_CLEANUP_ENABLED:-1}
+      - CLICKUP_MISSING_RUNS_BEFORE_DELETE=${CLICKUP_MISSING_RUNS_BEFORE_DELETE:-3}
+      - CLICKUP_MISSING_HOURS_BEFORE_DELETE=${CLICKUP_MISSING_HOURS_BEFORE_DELETE:-72}
+      - CLICKUP_MAX_DELETE_FRACTION=${CLICKUP_MAX_DELETE_FRACTION:-0.05}
+      - CLICKUP_CLEANUP_ON_SCHEDULE=${CLICKUP_CLEANUP_ON_SCHEDULE:-1}
+      - CLICKUP_FORGET_REMOVED_AFTER_DAYS=${CLICKUP_FORGET_REMOVED_AFTER_DAYS:-90}
+      - CLICKUP_MAX_ATTACHMENT_BYTES=${CLICKUP_MAX_ATTACHMENT_BYTES:-26214400}
+      - CLICKUP_MAX_DOCUMENT_CHARS=${CLICKUP_MAX_DOCUMENT_CHARS:-500000}
+      - CLICKUP_COLLECTION=${CLICKUP_COLLECTION:-clickup_internal}
+      - CLICKUP_SENSITIVITY=${CLICKUP_SENSITIVITY:-client-confidential}
+      - CLICKUP_POLL_INTERVAL_SECONDS=${CLICKUP_POLL_INTERVAL_SECONDS:-900}
+      - CLICKUP_MAX_REQUESTS_PER_MINUTE=${CLICKUP_MAX_REQUESTS_PER_MINUTE:-80}
+      # Reading is cheap: one request and one hash comparison per task.
+      - CLICKUP_MAX_TASKS_PER_POLL=${CLICKUP_MAX_TASKS_PER_POLL:-0}
+      # Rebuilding is not: this one competes with live answers for Ollama.
+      - CLICKUP_MAX_INGESTS_PER_POLL=${CLICKUP_MAX_INGESTS_PER_POLL:-0}
+      # ---- Notion ingestion --------------------------------------------------
+      # Off unless NOTION_SYNC_ENABLED is set, for the same reason as ClickUp.
+      # The knobs mirror ClickUp's; notion/config.py has the reasoning.
+      - NOTION_SYNC_ENABLED=${NOTION_SYNC_ENABLED:-}
+      - NOTION_TOKEN=${NOTION_TOKEN:-}
+      - NOTION_API_ACCESS_TOKEN=${NOTION_API_ACCESS_TOKEN:-}
+      - NOTION_ALLOWED_PARENT_IDS=${NOTION_ALLOWED_PARENT_IDS:-}
+      - NOTION_BLOCKED_PARENT_IDS=${NOTION_BLOCKED_PARENT_IDS:-}
+      - NOTION_FINISHED_STATUSES=${NOTION_FINISHED_STATUSES:-done,complete,completed,published,active}
+      - NOTION_MIN_PAGE_CHARS=${NOTION_MIN_PAGE_CHARS:-0}
+      - NOTION_MAX_REMOVALS_PER_POLL=${NOTION_MAX_REMOVALS_PER_POLL:-0}
+      - NOTION_COMMENTS_ENABLED=${NOTION_COMMENTS_ENABLED:-1}
+      - NOTION_COMMENT_COLLECTION=${NOTION_COMMENT_COLLECTION:-notion_comments}
+      - NOTION_MIN_COMMENT_CHARS=${NOTION_MIN_COMMENT_CHARS:-0}
+      - NOTION_IGNORED_COMMENT_AUTHORS=${NOTION_IGNORED_COMMENT_AUTHORS:-}
+      - NOTION_RECHECK_PER_POLL=${NOTION_RECHECK_PER_POLL:-0}
+      - NOTION_RECHECK_ENABLED=${NOTION_RECHECK_ENABLED:-1}
+      - NOTION_MIN_PARSED_CHARS=${NOTION_MIN_PARSED_CHARS:-0}
+      - NOTION_SUPPORTED_EXTENSIONS=${NOTION_SUPPORTED_EXTENSIONS:-pdf,docx,docm,dotx,dotm,txt,md}
+      - NOTION_CLEANUP_ENABLED=${NOTION_CLEANUP_ENABLED:-1}
+      - NOTION_MISSING_RUNS_BEFORE_DELETE=${NOTION_MISSING_RUNS_BEFORE_DELETE:-3}
+      - NOTION_MISSING_HOURS_BEFORE_DELETE=${NOTION_MISSING_HOURS_BEFORE_DELETE:-72}
+      - NOTION_MAX_DELETE_FRACTION=${NOTION_MAX_DELETE_FRACTION:-0.05}
+      - NOTION_CLEANUP_ON_SCHEDULE=${NOTION_CLEANUP_ON_SCHEDULE:-1}
+      - NOTION_FORGET_REMOVED_AFTER_DAYS=${NOTION_FORGET_REMOVED_AFTER_DAYS:-90}
+      - NOTION_MAX_ATTACHMENT_BYTES=${NOTION_MAX_ATTACHMENT_BYTES:-26214400}
+      - NOTION_MAX_DOCUMENT_CHARS=${NOTION_MAX_DOCUMENT_CHARS:-500000}
+      - NOTION_COLLECTION=${NOTION_COLLECTION:-notion_internal}
+      - NOTION_SENSITIVITY=${NOTION_SENSITIVITY:-client-confidential}
+      - NOTION_POLL_INTERVAL_SECONDS=${NOTION_POLL_INTERVAL_SECONDS:-900}
+      - NOTION_MAX_REQUESTS_PER_MINUTE=${NOTION_MAX_REQUESTS_PER_MINUTE:-0}
+      - NOTION_MAX_INGESTS_PER_POLL=${NOTION_MAX_INGESTS_PER_POLL:-0}
+      # Attachment references and /attachment. See .env.example.
+      - ATTACHMENTS_ENABLED=${ATTACHMENTS_ENABLED:-1}
+      - ATTACHMENT_READER_MODEL=${ATTACHMENT_READER_MODEL:-qwen3:8b}
+      - ATTACHMENT_WINDOW_CHARS=${ATTACHMENT_WINDOW_CHARS:-5000}
+      - ATTACHMENT_CONNECT_TIMEOUT_SECONDS=${ATTACHMENT_CONNECT_TIMEOUT_SECONDS:-30}
+      - ATTACHMENT_MAX_BYTES=${ATTACHMENT_MAX_BYTES:-26214400}
+      - ATTACHMENT_MAX_CHARS=${ATTACHMENT_MAX_CHARS:-200000}
+      - ATTACHMENT_ANSWER_MAX_TOKENS=${ATTACHMENT_ANSWER_MAX_TOKENS:-4096}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Frontend – Vite dev server (React 19 + Tailwind v4)
+  # ---------------------------------------------------------------------------
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: vault-frontend
+    ports:
+      - "${FRONTEND_PORT:-5173}:5173"
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/public:/app/public
+    environment:
+      - VITE_APP_VERSION=${VITE_APP_VERSION:-0.1.0-docker}
+      - VITE_API_TARGET=${VITE_API_TARGET:-http://backend:8000}
+      # Without this the watcher misses every edit made on the Windows host.
+      - VITE_USE_POLLING=1
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  claude-auth:
+  postgres_data:
+  pgadmin_data:

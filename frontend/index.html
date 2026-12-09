@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>The Vault</title>
+    <meta name="description" content="Institutional knowledge, cited and on-premise." />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="color-scheme" content="dark light" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+
+    <!--
+      Fonts are self-hosted. The internal path must make no outbound requests,
+      and a LAN-only deployment cannot reach a CDN at all. Do not replace these
+      with a fonts.googleapis.com link.
+      Declared here rather than in CSS so they are found during the initial
+      HTML parse instead of after the stylesheet loads.
+    -->
+    <link rel="preload" href="/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/JetBrainsMono.woff2" as="font" type="font/woff2" crossorigin />
+    <style>
+      @font-face {
+        font-family: "InterVariable";
+        src: url("/fonts/InterVariable.woff2") format("woff2");
+        font-weight: 100 900;
+        font-style: normal;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "JetBrains Mono";
+        src: url("/fonts/JetBrainsMono.woff2") format("woff2");
+        font-weight: 100 800;
+        font-style: normal;
+        font-display: swap;
+      }
+      /* Paint the canvas colour before the bundle arrives, so a slow load shows
+         the right surface rather than a flash of the other theme. */
+      html { background-color: #ffffff; }
+      html[data-theme="dark"] { background-color: #1c1826; }
+    </style>
+
+    <script>
+      // Resolve the stored theme before first paint. Inline and synchronous on
+      // purpose: doing this in React would flash the wrong theme for a frame.
+      (function () {
+        try {
+          // Key and default must match STORAGE_KEYS.theme and useTheme.
+          var stored = JSON.parse(localStorage.getItem("vault:theme-v2") || '"light"');
+          var resolved =
+            stored === "system"
+              ? window.matchMedia("(prefers-color-scheme: light)").matches
+                ? "light"
+                : "dark"
+              : stored;
+          document.documentElement.setAttribute("data-theme", resolved);
+          if (JSON.parse(localStorage.getItem("vault:motion") || "false")) {
+            document.documentElement.setAttribute("data-motion", "reduced");
+          }
+        } catch (e) {
+          document.documentElement.setAttribute("data-theme", "light");
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

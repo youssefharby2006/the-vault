@@ -1,0 +1,496 @@
+/* ==========================================================================
+   The Vault | Design tokens
+   --------------------------------------------------------------------------
+   Single source of truth for every visual value in the application.
+   Nothing downstream may hard-code a hex, a radius, a duration or a shadow.
+   Tailwind reads these through @theme inline in globals.css, so a token
+   change here propagates to utilities, shadcn primitives and raw CSS alike.
+
+   Layers, in order of precedence:
+     1. Primitive   raw scales, no meaning attached      --brand-500
+     2. Semantic    meaning attached, theme-swappable    --surface-raised
+     3. Component   component-scoped aliases            --sidebar-width
+
+   Only semantic and component tokens may be consumed by components.
+   Primitives exist so a semantic token can be re-pointed in one edit.
+   ========================================================================== */
+
+/* ---------------------------------------------------------------- 1. PRIMITIVES */
+
+:root {
+  /* ------------------------------------------------------------------ RAMPS
+     The product is Meticulosity purple. That is two ramps, not one colour
+     used twice:
+
+       --mauve-*   purple-tinted neutrals. Every surface, border and text value
+                   in the interface. Low chroma, so it never competes for
+                   attention.
+       --purple-*  the brand purple, from the Meticulosity wordmark.
+                   Interactive only: primary fills, links, focus rings, active
+                   states. Used sparingly on purpose, because an accent that
+                   appears everywhere emphasises nothing.
+
+     Light is the designed case: the brand asked for purples, and not dark
+     ones, so the page is white and lavender with the purple as the accent.
+     Dark stays available, retinted into the same family. */
+
+  --mauve-50: #f8f6fb;
+  --mauve-100: #efebf4;
+  --mauve-200: #e0d9ea;
+  --mauve-300: #c7bdd6;
+  --mauve-400: #a397b5;
+  --mauve-500: #83779a;
+  --mauve-600: #685d7f;
+  --mauve-700: #544a69;
+  --mauve-750: #473e5b;
+  --mauve-800: #3b334d;
+  --mauve-850: #312a41;
+  --mauve-875: #292337;
+  --mauve-900: #221d2e;
+  --mauve-925: #1c1826;
+  --mauve-950: #16121e;
+  --mauve-975: #100d16;
+  --mauve-1000: #09070d;
+
+  /* Brand purple. 700 sits on the wordmark's own purple. 600 is the primary
+     fill on light surfaces, white text on it at 6.5:1; 500 is the fill on
+     dark ones at 4.8:1, the lightest purple that still carries white text at
+     AA. 300 and 400 are foreground-only, for dark surfaces. */
+  --purple-50: #f6f1fb;
+  --purple-100: #ede3f7;
+  --purple-200: #dcc8ef;
+  --purple-300: #c3a3e2;
+  --purple-400: #a67cd0;
+  --purple-500: #8b5cbf;
+  --purple-600: #7646a8;
+  --purple-700: #5f358a;
+  --purple-800: #4a296c;
+  --purple-900: #361e4f;
+  --purple-950: #231433;
+
+  /* Brand aliases. Kept as names so a rebrand is a re-point here and nothing
+     downstream, and so existing brand-* utilities keep resolving. */
+  --brand-50: var(--purple-50);
+  --brand-100: var(--purple-100);
+  --brand-200: var(--purple-200);
+  --brand-300: var(--purple-300);
+  --brand-400: var(--purple-400);
+  --brand-500: var(--purple-500);
+  --brand-600: var(--purple-600);
+  --brand-700: var(--purple-700);
+  --brand-800: var(--purple-800);
+  --brand-900: var(--purple-900);
+  --brand-950: var(--purple-950);
+
+  /* Provenance hues. Internal is blue and external teal: both far enough from
+     the purple accent that a source badge never reads as a button, and far
+     enough from each other to separate at a glance, including under the
+     common colour blindnesses where a blue against cyan pair does not. */
+  --hue-internal: #6ba6ff;
+  --hue-external: #2dd4bf;
+  --hue-withheld: #93a5c0;
+  --hue-contested: #fb923c;
+
+  --hue-ok: #34d399;
+  --hue-warn: #fbbf24;
+  --hue-stop: #f87171;
+  --hue-info: #60a5fa;
+
+  /* HubSpot orange is their brand, not ours, so it is exempt. */
+  --hue-hubspot: #ff7a59;
+  --hue-notion: #ccd7e6;
+
+  /* Typefaces. Inter carries the interface, JetBrains Mono carries every
+     machine-truth: eyebrows, citation ids, confidence scores, latencies. */
+  --font-sans:
+    "InterVariable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+    Helvetica, Arial, sans-serif;
+  --font-mono:
+    "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Type scale. Paired size and leading, never one without the other. */
+  --text-eyebrow: 0.6875rem; /* 11px */
+  --text-caption: 0.75rem; /* 12px */
+  --text-sm: 0.8125rem; /* 13px */
+  --text-base: 0.875rem; /* 14px, interface default */
+  --text-lg: 1rem; /* 16px, long-form answer body */
+  --text-h3: 1.125rem; /* 18px */
+  --text-h2: 1.375rem; /* 22px */
+  --text-h1: 1.75rem; /* 28px */
+  --text-display: 2.25rem; /* 36px */
+  --text-display-lg: 2.75rem; /* 44px */
+
+  --leading-tight: 1.1;
+  --leading-snug: 1.25;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.65;
+
+  --tracking-tighter: -0.03em;
+  --tracking-tight: -0.02em;
+  --tracking-normal: 0;
+  --tracking-wide: 0.02em;
+  --tracking-eyebrow: 0.14em;
+
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* Spacing. 4px base, no arbitrary values downstream. */
+  --space-0: 0;
+  --space-px: 1px;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+  --space-20: 5rem;
+  --space-24: 6rem;
+
+  /* Radii. Restrained: enterprise, not consumer-soft. */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-2xl: 18px;
+  --radius-full: 9999px;
+
+  /* Motion. Fast is a product requirement, so nothing here is slow.
+     Anything over 240ms must justify itself. */
+  --duration-instant: 60ms;
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --duration-slow: 240ms;
+  --duration-deliberate: 420ms;
+
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-overshoot: cubic-bezier(0.34, 1.4, 0.64, 1);
+
+  /* Z-index. Named, so nothing invents a 9999. */
+  --z-base: 0;
+  --z-sticky: 10;
+  --z-sidebar: 20;
+  --z-topbar: 30;
+  --z-dropdown: 40;
+  --z-overlay: 50;
+  --z-modal: 60;
+  --z-toast: 70;
+  --z-tooltip: 80;
+}
+
+/* ------------------------------------------------------ 2. SEMANTIC | DARK */
+/* The alternate theme, retinted into the purple family. Light is the default
+   (2b); this is for people who choose dark.
+
+   The elevation ladder, deepest to lightest:
+     sidebar   #100d16   navigation chrome, recessed (see 2c)
+     inset     #16121e   inputs and wells: below the page
+     canvas    #1c1826   the page itself
+     surface   #221d2e   quiet panels, the mobile sheet
+     raised    #292337   cards, the composer, secondary buttons
+     overlay   #312a41   menus, popovers, tooltips
+   Six steps, each perceptible against its neighbours, and the direction is
+   consistent: further from the reader means darker. */
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --canvas: var(--mauve-925);
+  --surface: var(--mauve-900);
+  --surface-raised: var(--mauve-875);
+  --surface-overlay: var(--mauve-850);
+  --surface-inset: var(--mauve-950);
+
+  /* Interaction washes, tinted with the pale purple rather than plain white,
+     so hovering does not desaturate the surface toward grey. */
+  --surface-hover: rgba(195, 163, 226, 0.07);
+  --surface-active: rgba(195, 163, 226, 0.12);
+  --surface-selected: rgba(139, 92, 191, 0.22);
+
+  /* Borders, three weights with three jobs.
+       subtle  dividers and hairlines. Decorative, exempt from 1.4.11.
+       base    card and panel edges.
+       strong  input and control edges, about 4:1 against canvas, past the
+               3:1 that 1.4.11 asks of a boundary that identifies a control. */
+  --border-subtle: var(--mauve-900);
+  --border: var(--mauve-800);
+  --border-strong: var(--mauve-500);
+
+  /* Text, each step measured against --canvas.
+       primary    16:1
+       secondary  9.7:1   body copy, comfortably past AA
+       tertiary   6.3:1   captions and metadata, still passes AA
+       disabled   4.2:1   exempt from AA, kept legible anyway */
+  --text-primary: var(--mauve-50);
+  --text-secondary: var(--mauve-300);
+  --text-tertiary: var(--mauve-400);
+  --text-disabled: var(--mauve-500);
+  --text-on-brand: #ffffff;
+  --text-link: var(--purple-300);
+
+  /* Brand in context.
+       accent        primary fill. White text on it is 4.8:1.
+       accent-hover  darkens rather than brightens: any lighter purple drops
+                     white text below 4.5:1.
+       accent-text   foreground purple at 8:1 on canvas. This is where the
+                     light purple lives: icons, links, active labels. */
+  --accent: var(--purple-500);
+  --accent-hover: var(--purple-600);
+  --accent-active: var(--purple-700);
+  --accent-subtle: rgba(139, 92, 191, 0.16);
+  --accent-subtle-hover: rgba(139, 92, 191, 0.24);
+  --accent-border: rgba(166, 124, 208, 0.38);
+  --accent-text: var(--purple-300);
+
+  /* Citation chips: the numbered [n] markers beside evidence links. The brand
+     purple as a tinted chip rather than a filled one, so a citation reads as
+     the brand's own stamp and never as a button. Text is purple-300 at 8:1
+     on canvas. */
+  --citation: var(--purple-500);
+  --citation-subtle: rgba(139, 92, 191, 0.2);
+  --citation-border: rgba(166, 124, 208, 0.45);
+  --citation-text: var(--purple-300);
+
+  /* Focus ring. One ring for the whole app, 5.3:1 against canvas, well past
+     the 3:1 that 1.4.11 asks of a focus indicator. */
+  --ring: var(--purple-400);
+  --ring-offset: var(--canvas);
+
+  --internal-fg: var(--hue-internal);
+  --internal-bg: rgba(107, 166, 255, 0.12);
+  --internal-border: rgba(107, 166, 255, 0.3);
+
+  --external-fg: var(--hue-external);
+  --external-bg: rgba(45, 212, 191, 0.12);
+  --external-border: rgba(45, 212, 191, 0.3);
+
+  --withheld-fg: var(--hue-withheld);
+  --withheld-bg: rgba(147, 165, 192, 0.1);
+  --withheld-border: rgba(147, 165, 192, 0.24);
+
+  --contested-fg: var(--hue-contested);
+  --contested-bg: rgba(251, 146, 60, 0.12);
+  --contested-border: rgba(251, 146, 60, 0.3);
+
+  --ok-fg: var(--hue-ok);
+  --ok-bg: rgba(52, 211, 153, 0.12);
+  --ok-border: rgba(52, 211, 153, 0.28);
+
+  --warn-fg: var(--hue-warn);
+  --warn-bg: rgba(251, 191, 36, 0.12);
+  --warn-border: rgba(251, 191, 36, 0.28);
+
+  --stop-fg: var(--hue-stop);
+  --stop-bg: rgba(248, 113, 113, 0.12);
+  --stop-border: rgba(248, 113, 113, 0.28);
+
+  --info-fg: var(--hue-info);
+  --info-bg: rgba(96, 165, 250, 0.12);
+  --info-border: rgba(96, 165, 250, 0.28);
+
+  /* Elevation. A dark surface needs a hairline plus a soft spread, not a
+     hard drop: a black shadow over a dark purple surface reads as a smudge. */
+  --shadow-xs: 0 1px 2px rgba(6, 3, 10, 0.5);
+  --shadow-sm:
+    0 1px 2px rgba(6, 3, 10, 0.6), 0 0 0 1px rgba(220, 200, 240, 0.04) inset;
+  --shadow-md: 0 4px 12px -2px rgba(6, 3, 10, 0.7);
+  --shadow-lg: 0 12px 32px -8px rgba(6, 3, 10, 0.8);
+  --shadow-overlay:
+    0 16px 48px -12px rgba(6, 3, 10, 0.85), 0 0 0 1px rgba(220, 200, 240, 0.07);
+  --glow-accent:
+    0 0 0 1px rgba(166, 124, 208, 0.45), 0 8px 28px -10px rgba(139, 92, 191, 0.55);
+
+  --wash-accent: radial-gradient(
+    120% 80% at 50% 0%,
+    rgba(139, 92, 191, 0.14) 0%,
+    transparent 65%
+  );
+  --wash-grid: linear-gradient(
+      to right,
+      rgba(220, 200, 240, 0.025) 1px,
+      transparent 1px
+    ),
+    linear-gradient(to bottom, rgba(220, 200, 240, 0.025) 1px, transparent 1px);
+
+  --scrollbar-thumb: var(--mauve-750);
+  --scrollbar-thumb-hover: var(--mauve-700);
+}
+
+/* ----------------------------------------------------- 2b. SEMANTIC | LIGHT */
+/* The default. White and lavender surfaces with the brand purple as the one
+   accent, which is what "purples, but not dark ones" asks for. Also defined
+   on bare :root, so the page renders in it before any script has read a
+   stored preference. Text steps are measured against white. */
+
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --canvas: #ffffff;
+  --surface: #faf8fd;
+  --surface-raised: #ffffff;
+  --surface-overlay: #ffffff;
+  --surface-inset: #f6f2fb;
+
+  --surface-hover: rgba(54, 30, 79, 0.05);
+  --surface-active: rgba(54, 30, 79, 0.09);
+  --surface-selected: rgba(118, 70, 168, 0.1);
+
+  --border-subtle: #efe9f5;
+  --border: #e0d7eb;
+  --border-strong: #a99bbd;
+
+  /* primary 19:1, secondary 10.7:1, tertiary 5.8:1. */
+  --text-primary: var(--mauve-1000);
+  --text-secondary: #43395a;
+  --text-tertiary: #6a5f80;
+  --text-disabled: #a89dba;
+  --text-on-brand: #ffffff;
+  --text-link: var(--purple-600);
+
+  /* White text on the accent is 6.5:1; accent-text is 8.9:1 on white. */
+  --accent: var(--purple-600);
+  --accent-hover: var(--purple-700);
+  --accent-active: var(--purple-800);
+  --accent-subtle: var(--purple-50);
+  --accent-subtle-hover: var(--purple-100);
+  --accent-border: var(--purple-200);
+  --accent-text: var(--purple-700);
+
+  --citation: var(--purple-600);
+  --citation-subtle: var(--purple-50);
+  --citation-border: var(--purple-200);
+  --citation-text: var(--purple-700);
+
+  --ring: var(--purple-500);
+  --ring-offset: var(--canvas);
+
+  --internal-fg: #1a3faf;
+  --internal-bg: #eff4ff;
+  --internal-border: #c4dbff;
+
+  --external-fg: #0f766e;
+  --external-bg: #effcf9;
+  --external-border: #b8ede5;
+
+  --withheld-fg: #566b88;
+  --withheld-bg: #f4f7fb;
+  --withheld-border: #d3dde9;
+
+  --contested-fg: #b45309;
+  --contested-bg: #fff8ed;
+  --contested-border: #fcd9a8;
+
+  --ok-fg: #047857;
+  --ok-bg: #ecfdf5;
+  --ok-border: #a7f3d0;
+
+  --warn-fg: #b45309;
+  --warn-bg: #fffbeb;
+  --warn-border: #fde68a;
+
+  --stop-fg: #b91c1c;
+  --stop-bg: #fef2f2;
+  --stop-border: #fecaca;
+
+  --info-fg: #1d4ed8;
+  --info-bg: #eff4ff;
+  --info-border: #c4dbff;
+
+  --shadow-xs: 0 1px 2px rgba(34, 18, 50, 0.05);
+  --shadow-sm: 0 1px 3px rgba(34, 18, 50, 0.08);
+  --shadow-md: 0 4px 12px -2px rgba(34, 18, 50, 0.1);
+  --shadow-lg: 0 12px 32px -8px rgba(34, 18, 50, 0.14);
+  --shadow-overlay:
+    0 16px 48px -12px rgba(34, 18, 50, 0.18), 0 0 0 1px rgba(34, 18, 50, 0.05);
+  --glow-accent:
+    0 0 0 1px rgba(118, 70, 168, 0.35), 0 8px 28px -10px rgba(118, 70, 168, 0.3);
+
+  --wash-accent: radial-gradient(
+    120% 80% at 50% 0%,
+    rgba(139, 92, 191, 0.08) 0%,
+    transparent 65%
+  );
+  --wash-grid: linear-gradient(
+      to right,
+      rgba(34, 18, 50, 0.035) 1px,
+      transparent 1px
+    ),
+    linear-gradient(to bottom, rgba(34, 18, 50, 0.035) 1px, transparent 1px);
+
+  --scrollbar-thumb: #d9cfe6;
+  --scrollbar-thumb-hover: #b3a6c6;
+}
+
+/* ------------------------------------------- 2c. SEMANTIC | SIDEBAR SURFACE */
+/* The rail sits apart from the page, which is how ChatGPT and Claude both
+   separate chrome from content. Only the surfaces and borders are re-pointed:
+   the accent comes from the theme above, so the rail inherits every
+   interactive colour and cannot drift from it. On light it is a pale
+   lavender, the brand purple at its lightest. Anything nested here picks this
+   up with no special casing. */
+
+[data-theme="dark"] [data-surface="sidebar"] {
+  --canvas: var(--mauve-975);
+  --surface: var(--mauve-975);
+  --surface-raised: var(--mauve-900);
+  --surface-overlay: var(--mauve-850);
+  --surface-inset: var(--mauve-1000);
+
+  --border-subtle: #1c1826;
+  --border: #2c2540;
+  --border-strong: var(--mauve-700);
+
+  /* Chrome text sits one step quieter than content text, so the rail reads as
+     secondary to the conversation. */
+  --text-primary: #efeaf5;
+  --text-secondary: #b8acc9;
+  --text-tertiary: #8e81a3;
+
+  --ring-offset: var(--mauve-975);
+  --scrollbar-thumb: #2c2540;
+  --scrollbar-thumb-hover: #3b334d;
+}
+
+[data-theme="light"] [data-surface="sidebar"] {
+  --canvas: #f6f1fb;
+  --surface: #f6f1fb;
+  --surface-raised: #ffffff;
+  --surface-overlay: #ffffff;
+  --surface-inset: #ede3f7;
+
+  --border-subtle: #e9dff4;
+  --border: #dccdec;
+
+  --ring-offset: #f6f1fb;
+}
+
+/* --------------------------------------------------------- 3. COMPONENT */
+/* Layout constants live here so the shell, the hooks and the media queries
+   all read the same numbers. */
+
+:root {
+  --sidebar-width: 260px;
+  --sidebar-width-collapsed: 56px;
+  --topbar-height: 52px;
+  --composer-max-width: 768px;
+  --reading-max-width: 720px;
+  --content-max-width: 1200px;
+  --page-gutter: var(--space-4);
+  --page-gutter-lg: var(--space-8);
+  --citation-rail-width: 320px;
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --page-gutter: var(--space-8);
+  }
+}

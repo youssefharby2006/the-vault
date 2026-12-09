@@ -1,0 +1,129 @@
+# The Vault, backing services for the Proxmox LXC VM
+# (Debian 13, 12 GB RAM, 4 cores, x86-64, no GPU).
+#
+#   docker compose --env-file /srv/vault/.env.server \
+#     -f /srv/vault/current/compose.server.yml up -d
+#
+# This file runs the stateful and heavy pieces only. The FastAPI backend and
+# the Claude Code CLI run on the host under systemd, so that one Claude login
+# serves both the API process and an interactive SSH session. See
+# ops/vault-api.service and docs/vm-mvp-deployment-plan.md.
+# Forge gateway access belongs to that host API, using VAULT_GATEWAY_URL and
+# VAULT_GATEWAY_KEY in /srv/vault/.env.server. No backend container or gateway
+# service is needed here. See docs/forge-gateway-handoff.md for verification.
+#
+# postgres       pgvector on PG 17: the corpus and conversations
+# ollama         CPU only. Embeds the question for retrieval. Generation is
+#                not routed here in the MVP (GENERATION_BACKEND=claude).
+# ollama-models  one-shot: pulls the embedding model, then exits
+#
+# Both publish on 127.0.0.1 only, because the backend now reaches them across
+# the host loopback rather than over a Docker network. Nothing is reachable
+# from the tailnet or the LAN except through Tailscale Serve.
+#
+# Memory ceilings against 12 GB: ollama 5 G (the embedding model is about 3 G
+# resident), postgres 1.5 G. The backend's own ceiling is MemoryMax in the
+# systemd unit, not here.
+
+name: the-vault
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:0.8.6-pg17-bookworm@sha256:dca0d688bbb31d3f851502ffcb9c7791387b4fcc544ae434dab41761e5ece317}
+    container_name: vault-postgres
+    # Parallel HNSW builds allocate maintenance_work_mem in shared memory.
+    # Allow the configured 256 MB plus overhead; Docker defaults to 64 MB.
+    shm_size: "512m"
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER must be set}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB must be set}
+    # maintenance_work_mem matters once: rebuilding the HNSW index when the
+    # corpus dump is restored.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=384MB
+      - -c
+      - effective_cache_size=1GB
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
+      - max_connections=40
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # Applied only on the first start, when the data directory is empty.
+      # deploy.sh copies the release's chunks.sql into this directory before
+      # `compose up`. Not mounted from the release itself: that path changes
+      # with every release, and Compose recreates the container whenever its
+      # configuration changes.
+      - /srv/vault/shared/init:/docker-entrypoint-initdb.d:ro
+      # Where the corpus dump is dropped for pg_restore.
+      # Absolute, because the compose file now lives inside an immutable
+      # release directory while the dump does not.
+      - /srv/vault/shared/transfer:/transfer
+    restart: unless-stopped
+    mem_limit: 1536m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    logging: *default-logging
+
+  ollama:
+    image: ${OLLAMA_IMAGE:-ollama/ollama:0.33.2@sha256:9e7d782e99880c70f9563c51633da875ca605518a8f8d95c2532bda70a027b7a}
+    container_name: vault-ollama
+    ports:
+      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
+    environment:
+      # Keep the embedding model resident. Reloading 3 G from disk on every
+      # question is the difference between 1 s and 20 s retrieval on 4 cores.
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:--1}
+      OLLAMA_MAX_LOADED_MODELS: ${OLLAMA_MAX_LOADED_MODELS:-1}
+      OLLAMA_NUM_PARALLEL: "1"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+    mem_limit: ${OLLAMA_MEM_LIMIT:-5g}
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    logging: *default-logging
+
+  ollama-models:
+    image: ${OLLAMA_IMAGE:-ollama/ollama:0.33.2@sha256:9e7d782e99880c70f9563c51633da875ca605518a8f8d95c2532bda70a027b7a}
+    container_name: vault-ollama-models
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-qwen3-embedding:4b}
+      GENERATION_MODEL: ${GENERATION_MODEL:-qwen3:8b}
+      PULL_GENERATION_MODEL: ${PULL_GENERATION_MODEL:-0}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        ollama pull "$${EMBEDDING_MODEL}"
+        if [ "$${PULL_GENERATION_MODEL}" = "1" ]; then
+          ollama pull "$${GENERATION_MODEL}"
+        fi
+    depends_on:
+      ollama:
+        condition: service_healthy
+    restart: "no"
+    logging: *default-logging
+
+volumes:
+  postgres_data:
+  ollama_data:

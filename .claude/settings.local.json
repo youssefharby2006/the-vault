@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(python \"c:\\\\Users\\\\Omar\\\\Desktop\\\\Meticulosity\\\\The-Vault\\\\test_rag_ingestion_flow\\\\ingestion.py\")",
+      "Bash(.venv/Scripts/python.exe -m pip install bleach)",
+      "Bash(.venv/Scripts/python.exe -c \"import bleach; print\\(bleach.__version__\\)\")"
+    ]
+  }
+}

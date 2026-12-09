@@ -1,0 +1,42 @@
+VAULT NOTION INGESTION PROBE
+
+This document contains fictional information for testing the Notion ingestion
+pipeline. It is not a real client record or an operational instruction.
+
+Project: Copper Lantern Pilot
+Verification code: CITRUS-MOON-742
+Document revision: 1
+
+PROJECT SUMMARY
+
+The Copper Lantern Pilot is a fictional project to prepare a demonstration
+customer onboarding pack. Its purpose is to verify that an uploaded Notion
+document can be downloaded, converted to text, split into chunks, embedded,
+stored in the search database and retrieved through The Vault website.
+
+The project owner is Nadia Farouk. The approved budget is 48,200 EGP. The
+target delivery date is 23 October 2026. These values were selected as test
+facts and should be answered from this document rather than guessed.
+
+ACTION ITEMS
+
+1. Nadia Farouk must approve the onboarding checklist by 20 October 2026.
+2. Karim Salem must prepare three demonstration customer records by
+   21 October 2026.
+3. Lina Hassan must confirm the review meeting by 22 October 2026.
+
+DECISION AND SUCCESS CRITERIA
+
+The team decided to run a small demonstration before expanding the fictional
+project. The demonstration succeeds when all three customer records are ready,
+the onboarding checklist is approved and the review meeting is confirmed.
+The project has no dependency on a real customer account.
+
+VERIFICATION FACTS
+
+The exact verification code is CITRUS-MOON-742. The project owner is Nadia
+Farouk. The approved budget is 48,200 EGP. The document revision is 1.
+The target delivery date is 23 October 2026.
+
+This is the current revision of the fictional project record. No additional
+budget, alternative delivery date or replacement project owner is approved.

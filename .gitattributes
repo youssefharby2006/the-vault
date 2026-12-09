@@ -1,0 +1,29 @@
+# Development is on Windows, deployment is on Linux. Normalise line endings in
+# the repository so the two do not fight, and so a checkout on either machine
+# does not show every file as modified.
+* text=auto
+*.bat text eol=crlf
+
+# Shell scripts must stay LF because they run inside Linux containers.
+*.sh text eol=lf
+
+# Lockfiles are generated. Keep them out of diffs and merge conflicts.
+uv.lock linguist-generated=true
+package-lock.json linguist-generated=true
+
+# Generated ingestion output kept with the superseded week-one prototype.
+prototypes/ingestion-spike/test_embedded_data/*.json linguist-generated=true
+
+# Server deployment files are consumed only by Linux. A carriage return in the
+# environment file ends up inside the database password, and in the systemd
+# unit it ends up inside Environment= values. Both fail obscurely.
+compose.server.yml text eol=lf
+.env.server.example text eol=lf
+ops/** text eol=lf
+
+# Screenshots and images are binary. Be explicit, because "* text=auto" above
+# would otherwise have to guess, and a guessed text file gets line endings
+# rewritten into it.
+*.png binary
+*.jpg binary
+*.jpeg binary
